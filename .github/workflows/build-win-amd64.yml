@@ -1,0 +1,85 @@
+# Cross-compile Windows amd64 exe from Linux using MXE (manual trigger, artifacts only)
+name: Build Windows amd64 (MXE)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version string (e.g. 1.2.3). Leave empty for 0.0.0-dev'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows amd64 (MXE static)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Set version in version.h.in
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
+          sed -i "s/^#define VERSION \"[^\"]*\"/#define VERSION \"${VERSION}\"/" version.h.in
+          grep '^#define VERSION' version.h.in
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake pkg-config \
+            autoconf automake libtool lzip bison flex \
+            g++-mingw-w64-x86-64-posix
+
+      - name: Cache MXE
+        id: cache-mxe
+        uses: actions/cache@v4
+        with:
+          path: ~/mxe
+          key: mxe-${{ runner.os }}-x86_64-w64-mingw32.static-qt5-jpeg-libpng-tiff-zlib-boost-v1
+
+      - name: Clone and build MXE
+        if: steps.cache-mxe.outputs.cache-hit != 'true'
+        run: |
+          git clone --depth 1 https://github.com/mxe/mxe.git ~/mxe
+          cd ~/mxe
+          make MXE_TARGETS=x86_64-w64-mingw32.static \
+            -j"$(nproc)" \
+            qt5 jpeg libpng tiff zlib boost
+
+      - name: Build Windows exe (MXE static)
+        env:
+          MXE_DIR: ${{ github.workspace }}/../mxe
+        run: |
+          chmod +x build-windows.sh
+          ./build-windows.sh static
+
+      - name: Locate exe
+        id: locate
+        run: |
+          EXE=$(find build-win-static -maxdepth 3 -name "scantailor-advanced.exe" -type f | head -1)
+          if [ -z "$EXE" ]; then
+            echo "scantailor-advanced.exe not found" >&2
+            find build-win-static -maxdepth 3 -type f | head -50 >&2
+            exit 1
+          fi
+          echo "exe=$EXE" >> "$GITHUB_OUTPUT"
+
+      - name: Package
+        run: |
+          VERSION="${{ github.event.inputs.version }}"
+          if [ -z "$VERSION" ]; then VERSION="0.0.0-dev"; fi
+          mkdir -p dist
+          cp "${{ steps.locate.outputs.exe }}" dist/scantailor-advanced.exe
+          cd dist
+          zip -9 "../scantailor-advanced-${VERSION}-windows-amd64.zip" scantailor-advanced.exe
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v5
+        with:
+          name: windows-amd64
+          path: scantailor-advanced-*-windows-amd64.zip
+          if-no-files-found: error
