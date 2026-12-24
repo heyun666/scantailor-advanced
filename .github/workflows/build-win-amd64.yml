@@ -27,7 +27,6 @@ jobs:
           sed -i "s/^#define VERSION \"[^\"]*\"/#define VERSION \"${VERSION}\"/" version.h.in
           grep '^#define VERSION' version.h.in
 
-
       - name: Install build tools
         run: |
           sudo apt-get update
@@ -39,11 +38,11 @@ jobs:
             gettext libxml-parser-perl \
             p7zip-full lzip \
             ruby scons \
-            libgdk-pixbuf2.0-dev \
+            libgdk-pixbuf-2.0-dev \
+            libgdk-pixbuf2.0-bin \
             python3 python3-mako python3-setuptools python-is-python3 \
             g++-mingw-w64-x86-64-posix
           
-
 
       - name: Cache MXE
         id: cache-mxe
